@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "Board": {
+      "title": "Board",
+      "description": "A shared Boss Loop board synchronizing server timers, queue, and kill logs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "ownerId", "createdAt", "updatedAt"]
+    },
+    "BoardMember": {
+      "title": "BoardMember",
+      "description": "Authorized member of a shared Boss Loop board (no PII stored).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "role": { "type": "string", "enum": ["owner", "editor"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "ServerTimerDoc": {
+      "title": "ServerTimerDoc",
+      "description": "Individual server timer state inside a shared board.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tier": { "type": "string", "enum": ["premium", "off"] },
+        "serverNumber": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "killTimestampMs": { "type": "integer" },
+        "targetTimestampMs": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "enum": ["", "Campost", "Norad", "Airport", "Crystal"], "maxLength": 20 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tier", "durationSeconds", "note", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "QueueMemberDoc": {
+      "title": "QueueMemberDoc",
+      "description": "Ordered participant in the Boss Loop rotation queue.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "position": { "type": "number" },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "position", "addedBy", "createdAt", "updatedAt"]
+    },
+    "KillLogDoc": {
+      "title": "KillLogDoc",
+      "description": "Audit log of Kill and manual time adjustments on a board.",
+      "type": "object",
+      "properties": {
+        "serverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "serverName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "killTimestampMs": { "type": "integer" },
+        "targetTimestampMs": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "source": { "type": "string", "enum": ["kill", "manual"] },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serverId",
+        "serverName",
+        "killTimestampMs",
+        "targetTimestampMs",
+        "durationSeconds",
+        "source",
+        "actorName",
+        "actorUid",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/Board" },
+      "description": "Shared Boss Loop room metadata."
+    },
+    "/boards/{boardId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/BoardMember" },
+      "description": "Board membership records without PII."
+    },
+    "/boards/{boardId}/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/ServerTimerDoc" },
+      "description": "Real-time server countdown timers belonging to a board."
+    },
+    "/boards/{boardId}/queue/{queueId}": {
+      "schema": { "$ref": "#/entities/QueueMemberDoc" },
+      "description": "Ordered queue list belonging to a board."
+    },
+    "/boards/{boardId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/KillLogDoc" },
+      "description": "Kill history entries belonging to a board."
+    }
+  }
+}

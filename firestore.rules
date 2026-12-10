@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'paodechanan2546@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoardOwner(boardId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/boards/$(boardId)) &&
+        get(/databases/$(database)/documents/boards/$(boardId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBoardMember(boardId) {
+      return isVerified() && (
+        isBoardOwner(boardId) ||
+        exists(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid))
+      );
+    }
+
+    // Entity validators
+    function isValidBoard(data) {
+      return data.keys().hasAll(['title', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'joinedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.role in ['owner', 'editor'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidServer(data) {
+      return data.keys().hasAll([
+          'name', 'tier', 'serverNumber', 'durationSeconds',
+          'killTimestampMs', 'targetTimestampMs', 'note',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'tier', 'serverNumber', 'durationSeconds',
+          'killTimestampMs', 'targetTimestampMs', 'note',
+          'city', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.tier in ['premium', 'off'] &&
+        (data.serverNumber == null || (data.serverNumber is int && data.serverNumber >= 1 && data.serverNumber <= 50)) &&
+        data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 864000 &&
+        (data.killTimestampMs == null || (data.killTimestampMs is int && data.killTimestampMs >= 0)) &&
+        (data.targetTimestampMs == null || (data.targetTimestampMs is int && data.targetTimestampMs >= 0)) &&
+        data.note is string && data.note.size() <= 100 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 20 && data.city in ['', 'Campost', 'Norad', 'Airport', 'Crystal'])) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQueueMember(data) {
+      return data.keys().hasAll(['name', 'position', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'position', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        (data.position is int || data.position is float) && data.position >= 0 &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKillLog(data) {
+      return data.keys().hasAll([
+          'serverId', 'serverName', 'killTimestampMs', 'targetTimestampMs',
+          'durationSeconds', 'source', 'actorName', 'actorUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'serverId', 'serverName', 'killTimestampMs', 'targetTimestampMs',
+          'durationSeconds', 'source', 'actorName', 'actorUid', 'createdAt'
+        ]) &&
+        isValidId(data.serverId) &&
+        data.serverName is string && data.serverName.size() >= 1 && data.serverName.size() <= 60 &&
+        data.killTimestampMs is int && data.killTimestampMs >= 0 &&
+        data.targetTimestampMs is int && data.targetTimestampMs >= 0 &&
+        data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 864000 &&
+        data.source in ['kill', 'manual'] &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60 &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if isVerified();
+    }
+
+    // Boards collection
+    match /boards/{boardId} {
+      allow get: if isVerified() && isValidId(boardId) && (isAdmin() || isBoardMember(boardId));
+      allow list: if isVerified() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(boardId) &&
+        isValidBoard(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(boardId) &&
+        isValidBoard(incoming()) &&
+        (isAdmin() || existing().ownerId == request.auth.uid) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+
+      allow delete: if isVerified() && isValidId(boardId) && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Members subcollection (authenticated members only)
+      match /members/{memberId} {
+        allow get: if isVerified() && isValidId(boardId) && isValidId(memberId) && (
+          isAdmin() || memberId == request.auth.uid || isBoardMember(boardId)
+        );
+        allow list: if isVerified() && (isAdmin() || isBoardMember(boardId));
+
+        allow create: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          exists(/databases/$(database)/documents/boards/$(boardId)) &&
+          incoming().joinedAt == request.time && (
+            isAdmin() ||
+            isBoardOwner(boardId) ||
+            (memberId == request.auth.uid && incoming().uid == request.auth.uid && incoming().role == 'editor')
+          );
+
+        allow update: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          (isAdmin() || isBoardOwner(boardId)) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role']);
+
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(memberId) && (
+          isAdmin() || isBoardOwner(boardId) || memberId == request.auth.uid
+        );
+      }
+
+      // Servers subcollection (publicly readable by room ID so everyone can see timers immediately)
+      match /servers/{serverId} {
+        allow get: if isValidId(boardId) && isValidId(serverId);
+        allow list: if isValidId(boardId);
+
+        allow create: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(serverId) &&
+          isValidServer(incoming()) &&
+          (isAdmin() || isBoardMember(boardId)) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(serverId) &&
+          isValidServer(incoming()) &&
+          (isAdmin() || isBoardMember(boardId)) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'tier', 'serverNumber', 'durationSeconds',
+            'killTimestampMs', 'targetTimestampMs', 'note', 'city',
+            'updatedBy', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(serverId) && (isAdmin() || isBoardMember(boardId));
+      }
+
+      // Queue subcollection (publicly readable by room ID)
+      match /queue/{queueId} {
+        allow get: if isValidId(boardId) && isValidId(queueId);
+        allow list: if isValidId(boardId);
+
+        allow create: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(queueId) &&
+          isValidQueueMember(incoming()) &&
+          (isAdmin() || isBoardMember(boardId)) &&
+          incoming().addedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(queueId) &&
+          isValidQueueMember(incoming()) &&
+          (isAdmin() || isBoardMember(boardId)) &&
+          incoming().addedBy == existing().addedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'position', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(queueId) && (isAdmin() || isBoardMember(boardId));
+      }
+
+      // Logs subcollection (publicly readable by room ID)
+      match /logs/{logId} {
+        allow get: if isValidId(boardId) && isValidId(logId);
+        allow list: if isValidId(boardId);
+
+        allow create: if isVerified() &&
+          isValidId(boardId) &&
+          isValidId(logId) &&
+          isValidKillLog(incoming()) &&
+          (isAdmin() || isBoardMember(boardId)) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(logId) && (isAdmin() || isBoardMember(boardId));
+      }
+    }
+  }
+}
